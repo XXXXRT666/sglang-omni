@@ -58,11 +58,7 @@ jobs:
           cd "$RUNNER_TEMP"
           if [[ $SYSTEM == windows ]]; then
             mv executorch/executorch "$root/executorch"
-            # The exported programs import this DLL, which a driver does not install.
-            cudart=cuda_cudart-windows-x86_64-13.2.51-archive
-            curl -fsSLO "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/windows-x86_64/$cudart.zip"
-            echo "906b430b53e6396f7cbaa6874fbe7f9307a184e830b119a4ad3f58dc6e0165c6  $cudart.zip" | sha256sum -c
-            unzip -qjo "$cudart.zip" "$cudart/bin/x64/cudart64_13.dll" -d "$root/executorch"
+            ls "$root/executorch/cudart64_13.dll"
             mv mlx/bin mlx/nvidia "$root/mlx/"
             sed -i 's/$/\r/' "$root/README.txt"
             printf '@echo off\r\n"%%~dp0asr-compare.exe" %%*\r\npause\r\n' > "$root/asr-compare.cmd"

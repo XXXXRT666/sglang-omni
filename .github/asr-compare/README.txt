@@ -1,7 +1,7 @@
 Compares Voxt's two speech engines, MLX and ExecuTorch, on your NVIDIA GPU
 ===========================================================================
 
-You need a GeForce RTX 30 series card or newer (compute capability 8.6), a driver for CUDA 13 (580 or newer), about 6 GB of free GPU memory and 15 GB of disk space.
+You need a GeForce RTX 20 series card or newer (compute capability 7.5), a driver for CUDA 13 (580 or newer), about 6 GB of free GPU memory and 15 GB of disk space.
 
 Windows: double-click asr-compare.cmd, or run asr-compare.exe in a terminal.
 Linux:   ./asr-compare
