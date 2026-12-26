@@ -5,7 +5,7 @@ name: ASR comparison package
 on:
   push:
     branches: [executorch-asr-binaries]
-    paths: ["Voxt/cmd/voxt-asr-compare/**", ".github/asr-compare/clips.py", ".github/asr-compare/README.txt", ".github/workflows/asr-compare-package.yaml"]
+    paths: ["Voxt/cmd/voxt-asr-compare/**", "Voxt/internal/models/exported.go", ".github/asr-compare/clips.py", ".github/asr-compare/README.txt", ".github/workflows/asr-compare-package.yaml"]
 
 permissions:
   contents: write
