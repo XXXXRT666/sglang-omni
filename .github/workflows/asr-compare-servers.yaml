@@ -1,0 +1,178 @@
+name: ASR comparison servers
+
+# Builds the MLX and the ExecuTorch speech servers of this branch for Windows and Linux, to compare them on testers' GPUs (sgl-project/sglang-omni#6124). Only runs in a fork; asr-compare-package.yaml packs the results.
+
+on:
+  push:
+    branches: [executorch-asr-binaries]
+    paths: ["sglang_omni_mlx/native/**", ".github/asr-compare/*linux.sh", ".github/workflows/asr-compare-servers.yaml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asr-compare-servers
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    if: github.repository != 'sgl-project/sglang-omni'
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [executorch, mlx]
+    name: Windows ${{ matrix.engine }}
+    runs-on: windows-2025
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the CUDA Toolkit
+        id: cuda
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cuda
+          key: asr-compare-cuda-${{ hashFiles('sglang_omni_mlx/native/scripts/fetch_cuda_windows.ps1') }}
+      - name: Fetch the CUDA Toolkit
+        if: steps.cuda.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: sglang_omni_mlx/native/scripts/fetch_cuda_windows.ps1 -Destination "$env:RUNNER_TEMP/cuda"
+      - name: Restore the MLX build
+        if: matrix.engine == 'mlx'
+        id: mlx
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/work/mlx
+          key: asr-compare-mlx-windows-${{ hashFiles('sglang_omni_mlx/native/scripts/build_runtime_windows.ps1', 'sglang_omni_mlx/native/scripts/fetch_cuda_windows.ps1', 'sglang_omni_mlx/native/scripts/mlx-patches*/**') }}
+      - name: Build the servers
+        shell: powershell
+        env:
+          SCRIPT: ${{ matrix.engine == 'mlx' && 'build_runtime_windows.ps1' || 'build_executorch_windows.ps1' }}
+        run: |
+          $env:CUDA_PATH = "$env:RUNNER_TEMP\cuda"
+          & "sglang_omni_mlx\native\scripts\$env:SCRIPT" -Output "$env:RUNNER_TEMP\out" -Work "$env:RUNNER_TEMP\work"
+          Get-ChildItem -Recurse "$env:RUNNER_TEMP\out" -File | Sort-Object Length -Descending | Select-Object -First 40 Length, FullName | Format-Table -AutoSize
+      - name: Keep the MLX build
+        if: ${{ always() && matrix.engine == 'mlx' && steps.mlx.outputs.cache-hit != 'true' && hashFiles(format('{0}/work/mlx/*/share/cmake/MLX/MLXConfig.cmake', runner.temp)) != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/work/mlx
+          key: ${{ steps.mlx.outputs.cache-primary-key }}
+      - name: Lay the MLX servers out as Voxt ships them
+        if: matrix.engine == 'mlx'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir -p omni/bin
+          cp out/bin/{qwen3_asr_server,moss_transcribe_diarize_server}.exe out/bin/*.dll omni/bin/
+          cp out/bin/qwen3_asr_server.exe omni/bin/silero_vad_server.exe
+          cp -r out/bin/include omni/bin/
+          cp -r out/nvidia omni/
+      - name: Lay the ExecuTorch servers out as Voxt ships them
+        if: matrix.engine == 'executorch'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir -p omni/executorch
+          cp out/*.exe out/*.dll omni/executorch/
+          cp out/qwen3_asr_server.exe omni/executorch/silero_vad_server.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.engine }}
+          path: ${{ runner.temp }}/omni
+          if-no-files-found: error
+          retention-days: 30
+
+  linux:
+    if: github.repository != 'sgl-project/sglang-omni'
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [executorch, mlx]
+    name: Linux ${{ matrix.engine }}
+    runs-on: ubuntu-22.04 # its glibc is the oldest that the servers then run with
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          sudo apt-get install -y --no-install-recommends g++-13 patchelf libicu-dev libopenblas-dev liblapack-dev liblapacke-dev
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          "$HOME/.local/bin/uv" venv -p 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$HOME/.local/bin/uv" pip install cmake==4.1.* ninja
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          echo "CC=gcc-13" >> "$GITHUB_ENV"
+          echo "CXX=g++-13" >> "$GITHUB_ENV"
+      - name: Build the ExecuTorch servers
+        if: matrix.engine == 'executorch'
+        run: |
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$HOME/.local/bin/uv" pip install --no-deps executorch==1.7.0 "nvidia-cuda-runtime==13.2.*" "nvidia-cuda-crt==13.2.*" --index-url https://download.pytorch.org/whl/cu132 --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
+          site="$(python -c "import sysconfig; print(sysconfig.get_path('purelib'))")"
+          cmake -G Ninja -S sglang_omni_mlx/native/executorch -B "$RUNNER_TEMP/build" "-DCMAKE_PREFIX_PATH=$site/executorch;$site/nvidia/cu13"
+          cmake --build "$RUNNER_TEMP/build"
+          out="$RUNNER_TEMP/omni/executorch"; mkdir -p "$out"
+          cp "$RUNNER_TEMP"/build/{qwen3_asr_server,moss_transcribe_diarize_server} "$out/"
+          LD_LIBRARY_PATH="$site/nvidia/cu13/lib:$site/executorch/lib:$site/executorch/backends/cuda" .github/asr-compare/collect_linux.sh "$out"
+          cp "$out/qwen3_asr_server" "$out/silero_vad_server"
+          "$out/qwen3_asr_server" --model-kind none 2>&1 | grep -e --model-kind
+      - name: Restore the CUDA Toolkit
+        if: matrix.engine == 'mlx'
+        id: cuda
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cuda
+          key: asr-compare-cuda-linux-${{ hashFiles('.github/asr-compare/fetch_cuda_linux.sh') }}
+      - name: Fetch the CUDA Toolkit
+        if: matrix.engine == 'mlx' && steps.cuda.outputs.cache-hit != 'true'
+        run: .github/asr-compare/fetch_cuda_linux.sh "$RUNNER_TEMP/cuda"
+      - name: Restore the MLX build
+        if: matrix.engine == 'mlx'
+        id: mlx
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mlx-prefix
+          key: asr-compare-mlx-linux-${{ hashFiles('.github/asr-compare/fetch_cuda_linux.sh', 'sglang_omni_mlx/native/scripts/build_runtime_windows.ps1', 'sglang_omni_mlx/native/scripts/mlx-patches*/**') }}
+      - name: Build MLX
+        if: matrix.engine == 'mlx' && steps.mlx.outputs.cache-hit != 'true'
+        run: |
+          scripts="$PWD/sglang_omni_mlx/native/scripts"; cuda="$RUNNER_TEMP/cuda"
+          commit="$(sed -n "s/^mlx_commit=//p" "$scripts/build_runtime.sh")"
+          git init -q "$RUNNER_TEMP/mlx"; cd "$RUNNER_TEMP/mlx"
+          git fetch -q --depth 1 https://github.com/ml-explore/mlx.git "$commit"; git checkout -q --detach FETCH_HEAD
+          for patch in "$scripts"/mlx-patches/*.patch "$scripts"/mlx-patches-windows/{optional-cudnn,reuse-in-flight-cuda-buffers}.patch; do git apply "$patch"; done
+          export PATH="$cuda/bin:$PATH" LD_LIBRARY_PATH="$cuda/lib" CUDACXX="$cuda/bin/nvcc" CUDAHOSTCXX=g++-13
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DMLX_BUILD_TESTS=OFF -DMLX_BUILD_EXAMPLES=OFF -DMLX_BUILD_BENCHMARKS=OFF -DMLX_BUILD_PYTHON_BINDINGS=OFF -DMLX_BUILD_CUDA=ON "-DMLX_CUDA_ARCHITECTURES=75-real;86-real;89-real;120a-real;75-virtual" "-DCUDAToolkit_ROOT=$cuda" "-DCUDNN_INCLUDE_PATH=$cuda/include" "-DCUDNN_LIBRARY_PATH=$cuda/lib" "-DCMAKE_INSTALL_PREFIX=$RUNNER_TEMP/mlx-prefix"
+          cmake --build build; cmake --install build
+      - name: Keep the MLX build
+        if: matrix.engine == 'mlx' && steps.mlx.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mlx-prefix
+          key: ${{ steps.mlx.outputs.cache-primary-key }}
+      - name: Build the MLX servers
+        if: matrix.engine == 'mlx'
+        run: |
+          cuda="$RUNNER_TEMP/cuda"; prefix="$RUNNER_TEMP/mlx-prefix"
+          export PATH="$cuda/bin:$PATH" LD_LIBRARY_PATH="$cuda/lib"
+          cmake -G Ninja -S sglang_omni_mlx/native -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release "-DMLX_DIR=$prefix/share/cmake/MLX" "-DCUDAToolkit_ROOT=$cuda" "-DCUDNN_INCLUDE_PATH=$cuda/include" "-DCUDNN_LIBRARY_PATH=$cuda/lib"
+          cmake --build "$RUNNER_TEMP/build" --target qwen3_asr_server moss_transcribe_diarize_server
+          omni="$RUNNER_TEMP/omni"; out="$omni/bin"; mkdir -p "$out" "$omni/nvidia/cu13"
+          cp "$RUNNER_TEMP"/build/{qwen3_asr_server,moss_transcribe_diarize_server} "$prefix"/lib*/libmlx.so "$out/"
+          cp -L "$cuda"/lib/libnvrtc-builtins.so.13.0 "$out/"
+          LD_LIBRARY_PATH="$cuda/lib" .github/asr-compare/collect_linux.sh "$out"
+          cp "$out/qwen3_asr_server" "$out/silero_vad_server"
+          cp -r "$prefix/include" "$omni/include"; cp -r "$cuda/include" "$omni/nvidia/cu13/include"; rm -rf "$omni/nvidia/cu13/include/cccl"
+          du -sh "$omni"/*
+          "$out/qwen3_asr_server" --model-kind none 2>&1 | tee /dev/stderr | grep -e --model-kind -e libcuda
+      - name: Pack them with their permissions
+        run: tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/${{ matrix.engine }}.tar.gz" omni
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.engine }}
+          path: ${{ runner.temp }}/${{ matrix.engine }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
