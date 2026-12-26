@@ -26,6 +26,7 @@ from gateway.router import (
     ENGLISH_UNDO,
     KEYS,
     instant,
+    is_dictating,
     judge_for_task,
     route_request,
     shortcut_key,
@@ -1049,7 +1050,11 @@ class Routing:
                 is_busy = True
             else:
                 pass
-            may_stand_alone = self.may_stand_alone()
+            recent = self.memory.recent_lines()
+            # note (XXXXRT666): The dictation prompt does not ask whether to leave out earlier requests.
+            may_stand_alone = self.may_stand_alone() and not (
+                is_same_window and is_dictating(recent)
+            )
             executor = run = None
             speculation = None
             # Note (Jiaxin Deng): a request spoken mid-task would be planned on the old task's screen; m_correction_en
@@ -1094,11 +1099,7 @@ class Routing:
                         EXECUTOR_URL,
                         EXECUTOR_MODEL,
                         text,
-                        (
-                            self.memory.lines()
-                            if may_stand_alone
-                            else self.memory.recent_lines()
-                        ),
+                        self.memory.lines() if may_stand_alone else recent,
                         await self.screen_for_router(),
                         VOCABULARY,
                         EXECUTOR_REASONING,
