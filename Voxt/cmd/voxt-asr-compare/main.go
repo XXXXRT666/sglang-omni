@@ -173,9 +173,15 @@ func measure(home, data, id, engine string, clips []clip, speed float64) (string
 	}
 	loaded := time.Since(start)
 
-	// Note (XXXXRT): one dictation first that does not count, as the first one compiles or allocates what loading did not.
-	if _, _, err := dictate(ctx, a, clips[0].pcm, speed); err != nil {
-		return "", nil, err
+	// Note (XXXXRT): two short dictations and a long one first that do not count, because MLX compiles some kernels only when they are needed, those that detect speech only once a recording is cut.
+	warmup := clips[:2:2]
+	if i := slices.IndexFunc(clips, func(c clip) bool { return c.Seconds > longSeconds }); i >= 0 {
+		warmup = append(warmup, clips[i])
+	}
+	for _, c := range warmup {
+		if _, _, err := dictate(ctx, a, c.pcm, speed); err != nil {
+			return "", nil, err
+		}
 	}
 	var out []measured
 	add := func(test string, c clip, ms float64, text string) {
