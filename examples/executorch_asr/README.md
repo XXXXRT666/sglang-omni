@@ -21,11 +21,11 @@ uv pip install torch==2.16.0 torchao executorch==1.7.0 transformers soundfile ra
 ```
 
 ```bash
-hf download XXXXRT/qwen3-asr-0.6b-executorch-cuda --local-dir programs/qwen3-asr-0.6b
+hf download XXXXRT/executorch-asr-cuda --revision qwen3-asr-0.6b --local-dir programs/qwen3-asr-0.6b
 ```
 
 ```bash
-hf download XXXXRT/moss-transcribe-diarize-executorch-cuda --local-dir programs/moss-transcribe-diarize
+hf download XXXXRT/executorch-asr-cuda --revision moss-transcribe-diarize --local-dir programs/moss-transcribe-diarize
 ```
 
 ```bash
@@ -97,7 +97,9 @@ For Windows there is `sglang_omni_mlx/native/scripts/build_executorch_windows.ps
 
 ### Compare them with MLX
 
-`compare_servers.py` sends the same clips to this server and to the MLX one (`sglang_omni_mlx/native`, built with MLX's CUDA backend) and measures both from outside, HTTP included. Both get their audio over the realtime socket and then the request for the final text, as Voxt does it. Start both on the same GPU, then:
+The easiest way needs neither Python nor a compiler: [the ready-made package](https://github.com/XXXXRT666/sglang-omni/releases/tag/asr-compare) for Windows and Linux holds the servers of both engines and a program that downloads the models, starts one engine after the other, plays recordings through Voxt's own client and prints a table. The recordings play 8 times faster than they were spoken, two of them for 2 and 5 minutes of speech, so it takes about 15 minutes after the downloads. Unpack it and run `asr-compare.cmd` on Windows or `./asr-compare` on Linux.
+
+`compare_servers.py` does the same for two servers that already run on the same GPU, without Voxt's client:
 
 ```bash
 uv pip install websockets
@@ -107,7 +109,7 @@ uv pip install websockets
 python compare_servers.py --executorch 127.0.0.1:8000 --mlx 127.0.0.1:8001
 ```
 
-Add `--moss` for MOSS-Transcribe-Diarize. It plays 28 clips at normal speed, because the servers schedule part of their preview work by the clock and would lose by a faster playback, so a run takes about 15 minutes. `--every 1 --no-previews` times all 448 clips from scratch in about two minutes. Without `--mlx` it measures only this server.
+Add `--moss` for MOSS-Transcribe-Diarize. It plays 28 clips, also 8 times faster. Both servers schedule part of their preview work by the clock, so some final texts take longer than at normal speed (`--speed 1`), more so with MOSS-Transcribe-Diarize. `--every 1 --no-previews` times all 448 clips from scratch in about two minutes. Without `--mlx` it measures only this server.
 
 ## Export the programs
 

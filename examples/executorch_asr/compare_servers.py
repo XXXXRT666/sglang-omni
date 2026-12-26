@@ -189,8 +189,8 @@ def main() -> None:
     parser.add_argument(
         "--speed",
         type=float,
-        default=1,
-        help="how much faster to play the clips; the servers schedule part of their preview work by the clock, so they lose by this",
+        default=8,
+        help="how much faster to play the clips; the servers schedule part of their preview work by the clock, so some texts take longer than at normal speed",
     )
     parser.add_argument(
         "--no-previews", action="store_true", help="only time clips without previews"
