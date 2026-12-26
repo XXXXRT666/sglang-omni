@@ -1,4 +1,4 @@
-"""Bounded session memory: what the executor is told about the session so far, and the newest of it for the router."""
+"""Bounded session memory with recent events and folded requests."""
 
 from __future__ import annotations
 
@@ -258,7 +258,7 @@ class SessionMemory:
         )
 
     def recent_lines(self) -> list[str]:
-        """The newest events alone, for the routing call: every request waits for it, and its time follows the prompt size."""
+        """The newest events suffice when the router cannot leave earlier requests out of the task."""
         return [
             event.kind.value.format(event.text)
             for event in self.events[-self.recent_events :]

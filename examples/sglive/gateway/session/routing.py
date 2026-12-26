@@ -1094,7 +1094,11 @@ class Routing:
                         EXECUTOR_URL,
                         EXECUTOR_MODEL,
                         text,
-                        self.memory.recent_lines(),
+                        (
+                            self.memory.lines()
+                            if may_stand_alone
+                            else self.memory.recent_lines()
+                        ),
                         await self.screen_for_router(),
                         VOCABULARY,
                         EXECUTOR_REASONING,
