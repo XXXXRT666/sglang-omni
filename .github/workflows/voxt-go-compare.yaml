@@ -1,0 +1,36 @@
+# note (XXXXRT): the Go tests of Voxt on Windows and Linux, on this branch and on the main commit that it starts from.
+name: Voxt Go tests compared
+on:
+  push:
+    branches: [executorch-asr-binaries]
+    paths: ["Voxt/**", ".github/workflows/voxt-go-compare.yaml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+        source: [branch, main]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.source == 'main' && 'sgl-project/sglang-omni' || github.repository }}
+          ref: ${{ matrix.source == 'main' && '65c629ec2a9f6b066f6b2af86d4562b8fbb6007b' || github.sha }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: Voxt/go.mod
+          cache: false
+      - name: Go tests
+        working-directory: Voxt
+        run: CGO_ENABLED=0 go test -timeout 50m -count=1 -json ./... > "$RUNNER_TEMP/tests.json" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-${{ matrix.os }}-${{ matrix.source }}
+          path: ${{ runner.temp }}/tests.json
