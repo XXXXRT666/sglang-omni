@@ -58,6 +58,11 @@ jobs:
           cd "$RUNNER_TEMP"
           if [[ $SYSTEM == windows ]]; then
             mv executorch/executorch "$root/executorch"
+            # The exported programs import this DLL, which a driver does not install.
+            cudart=cuda_cudart-windows-x86_64-13.2.51-archive
+            curl -fsSLO "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/windows-x86_64/$cudart.zip"
+            echo "906b430b53e6396f7cbaa6874fbe7f9307a184e830b119a4ad3f58dc6e0165c6  $cudart.zip" | sha256sum -c
+            unzip -qj "$cudart.zip" "$cudart/bin/x64/cudart64_13.dll" -d "$root/executorch"
             mv mlx/bin mlx/nvidia "$root/mlx/"
             sed -i 's/$/\r/' "$root/README.txt"
             printf '@echo off\r\n"%%~dp0asr-compare.exe" %%*\r\npause\r\n' > "$root/asr-compare.cmd"
@@ -81,6 +86,9 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Unpack the published package and run it up to the GPU
         shell: bash
         run: |
@@ -93,3 +101,6 @@ jobs:
           asr-compare/asr-compare.exe --models qwen-0.6b 2>&1 | tee run.log
           tail -40 asr-compare/servers.log
           test "$(grep -c 'failed: .*GPU' run.log)" -ge 2
+          # Without a GPU the servers stop before they load a program, so its libraries are loaded here.
+          mapfile -t programs < <(find asr-compare/models -path '*/windows/*.pte')
+          python "$GITHUB_WORKSPACE/.github/asr-compare/load_libraries.py" asr-compare/executorch "${programs[@]}"
