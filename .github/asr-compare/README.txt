@@ -1,12 +1,12 @@
 Compares Voxt's two speech engines, MLX and ExecuTorch, on your NVIDIA GPU
 ===========================================================================
 
-You need a GeForce RTX 30 series card or newer (compute capability 8.6), a driver for CUDA 13 (580 or newer), about 4 GB of free GPU memory and 10 GB of disk space.
+You need a GeForce RTX 30 series card or newer (compute capability 8.6), a driver for CUDA 13 (580 or newer), about 6 GB of free GPU memory and 15 GB of disk space.
 
 Windows: double-click asr-compare.cmd, or run asr-compare.exe in a terminal.
 Linux:   ./asr-compare
 
-It downloads the models, starts each engine by itself and plays 20 short recordings and two long ones to it, 8 times faster than real time. No Python and no CUDA Toolkit is needed. After the downloads it takes about 15 minutes; MLX compiles its kernels at its first start, which takes minutes and looks like nothing happens.
+It downloads the models, starts each engine by itself and plays 20 short recordings and two long ones to it, 8 times faster than real time. No Python and no CUDA Toolkit is needed. After the downloads it takes 15 to 20 minutes; MLX compiles its kernels at its first start, which takes minutes and looks like nothing happens.
 
 At the end it prints a table: please paste it into https://github.com/sgl-project/sglang-omni/pull/6124.
 
