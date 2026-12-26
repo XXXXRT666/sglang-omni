@@ -163,7 +163,10 @@ func measure(home, data, id, engine string, clips []clip, speed float64) (string
 	}
 	a = a.WithDraft(draft).WithVAD(v)
 	title := strings.TrimSuffix(m.Name, " MLX")
-	log.Printf("%s on %s: starting (MLX compiles its kernels the first time, which takes minutes)", title, engine)
+	log.Printf("%s on %s: starting", title, engine)
+	if engine == "mlx" {
+		log.Print("  MLX compiles its kernels the first time, which can take minutes")
+	}
 	start := time.Now()
 	if err := a.Load(ctx); err != nil {
 		return "", nil, err
@@ -338,16 +341,17 @@ func gpuNames() string {
 
 // gpuMemory is the MiB in use on all GPUs, -1 when it is not known.
 func gpuMemory() int {
+	used := nvidiaSMI("memory.used")
+	if used == nil {
+		return -1
+	}
 	total := 0
-	for _, s := range nvidiaSMI("memory.used") {
+	for _, s := range used {
 		n, err := strconv.Atoi(strings.TrimSpace(s))
 		if err != nil {
 			return -1
 		}
 		total += n
-	}
-	if total == 0 {
-		return -1
 	}
 	return total
 }
