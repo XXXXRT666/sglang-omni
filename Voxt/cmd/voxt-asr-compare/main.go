@@ -173,7 +173,10 @@ func measure(home, data, id, engine string, clips []clip, speed float64) (string
 	}
 	loaded := time.Since(start)
 
-	// Note (XXXXRT): two short dictations and a long one first that do not count, because MLX compiles some kernels only when they are needed, those that detect speech only once a recording is cut.
+	// Note (XXXXRT): the first dictations do not count, because MLX compiles some kernels only when they are needed. Speech detection starts in the background and takes longest, and only a long recording needs it with every model, so wait for its first answer and then play a long one, too.
+	if _, err := v.Speech(ctx, clips[0].pcm, sampleRate); err != nil {
+		return "", nil, err
+	}
 	warmup := clips[:2:2]
 	if i := slices.IndexFunc(clips, func(c clip) bool { return c.Seconds > longSeconds }); i >= 0 {
 		warmup = append(warmup, clips[i])
