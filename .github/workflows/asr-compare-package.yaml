@@ -1,0 +1,95 @@
+name: ASR comparison package
+
+# Packs the servers of the latest asr-compare-servers.yaml run with the comparison program and the recordings, and publishes them as a prerelease of the fork.
+
+on:
+  push:
+    branches: [executorch-asr-binaries]
+    paths: ["Voxt/cmd/voxt-asr-compare/**", ".github/asr-compare/clips.py", ".github/asr-compare/README.txt", ".github/workflows/asr-compare-package.yaml"]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: asr-compare-package
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: asr-compare
+
+jobs:
+  package:
+    if: github.repository != 'sgl-project/sglang-omni'
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [linux, windows]
+    name: ${{ matrix.system }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: Voxt/go.mod
+          cache-dependency-path: Voxt/go.sum
+      - name: Fetch the servers of the latest builds
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          for engine in executorch mlx; do
+            id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$SYSTEM-$engine&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')"
+            [[ -n "$id" ]] || { echo "::warning::no $SYSTEM $engine servers yet"; exit 1; }
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n "$SYSTEM-$engine" -D "$RUNNER_TEMP/$engine"
+          done
+      - name: Pack
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          root="$RUNNER_TEMP/asr-compare"; mkdir -p "$root/mlx"
+          (cd Voxt && CGO_ENABLED=0 GOOS="$SYSTEM" GOARCH=amd64 go build -trimpath -o "$root/$([[ $SYSTEM == windows ]] && echo asr-compare.exe || echo asr-compare)" ./cmd/voxt-asr-compare)
+          python3 .github/asr-compare/clips.py "$root/clips"
+          cp .github/asr-compare/README.txt "$root/"
+          cp -r Voxt/LICENSES "$root/licenses"; cp Voxt/NOTICE "$root/licenses/"
+          cd "$RUNNER_TEMP"
+          if [[ $SYSTEM == windows ]]; then
+            mv executorch/executorch "$root/executorch"
+            mv mlx/bin mlx/nvidia "$root/mlx/"
+            sed -i 's/$/\r/' "$root/README.txt"
+            printf '@echo off\r\n"%%~dp0asr-compare.exe" %%*\r\npause\r\n' > "$root/asr-compare.cmd"
+            zip -qr -9 asr-compare-windows.zip asr-compare
+          else
+            for engine in executorch mlx; do tar -C "$engine" -xzf "$engine/$engine.tar.gz"; done
+            mv executorch/omni/executorch "$root/executorch"
+            mv mlx/omni/bin mlx/omni/include "$root/mlx/"
+            mv mlx/omni/nvidia "$root/nvidia" # MLX looks for the CUDA headers beside its own folder
+            tar -I 'xz -T0 -6' -cf asr-compare-linux.tar.xz asr-compare
+          fi
+          du -sh "$root"/*; ls -la asr-compare-*; sha256sum asr-compare-*
+      - name: Publish
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" --title "MLX and ExecuTorch speech servers to compare" --notes-file .github/asr-compare/README.txt || gh release view "$TAG" -R "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP"/asr-compare-{linux.tar.xz,windows.zip} 2>/dev/null || gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP"/asr-compare-${{ matrix.system }}.*
+
+  try-windows:
+    needs: package
+    name: Try the Windows package without a GPU
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - name: Unpack the published package and run it up to the GPU
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p asr-compare-windows.zip
+          "$SYSTEMROOT/System32/tar.exe" -xf asr-compare-windows.zip
+          for server in asr-compare/executorch/{qwen3_asr_server,moss_transcribe_diarize_server} asr-compare/mlx/bin/{qwen3_asr_server,moss_transcribe_diarize_server}; do
+            echo "== $server"; "$server.exe" --model-kind none 2>&1 | tail -2 || true
+          done
+          asr-compare/asr-compare.exe --models qwen-0.6b 2>&1 | tee run.log
+          tail -40 asr-compare/servers.log
+          test "$(grep -c 'failed: .*GPU' run.log)" -ge 2
