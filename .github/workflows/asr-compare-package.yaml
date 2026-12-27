@@ -70,6 +70,9 @@ jobs:
             mv mlx/omni/nvidia "$root/nvidia" # MLX looks for the CUDA headers beside its own folder
             tar -I 'xz -T0 -6' -cf asr-compare-linux.tar.xz asr-compare
           fi
+          for server in qwen3_asr moss_transcribe_diarize whisper parakeet sensevoice cohere_transcribe nemotron_asr; do
+            ls "$root"/{executorch,mlx/bin}/${server}_server* > /dev/null # stops here if the latest builds are older than the program
+          done
           du -sh "$root"/*; ls -la asr-compare-*; sha256sum asr-compare-*
       - name: Publish
         run: |
