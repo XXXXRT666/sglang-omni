@@ -65,7 +65,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           mkdir -p omni/bin
-          cp out/bin/{qwen3_asr_server,moss_transcribe_diarize_server}.exe out/bin/*.dll omni/bin/
+          cp out/bin/{cohere_transcribe_server,moss_transcribe_diarize_server,nemotron_asr_server,parakeet_server,qwen3_asr_server,sensevoice_server,whisper_server}.exe out/bin/*.dll omni/bin/
           cp out/bin/qwen3_asr_server.exe omni/bin/silero_vad_server.exe
           cp -r out/bin/include omni/bin/
           cp -r out/nvidia omni/
@@ -115,7 +115,7 @@ jobs:
           cmake -G Ninja -S sglang_omni_mlx/native/executorch -B "$RUNNER_TEMP/build" "-DCMAKE_PREFIX_PATH=$site/executorch;$site/nvidia/cu13"
           cmake --build "$RUNNER_TEMP/build"
           out="$RUNNER_TEMP/omni/executorch"; mkdir -p "$out"
-          cp "$RUNNER_TEMP"/build/{qwen3_asr_server,moss_transcribe_diarize_server} "$out/"
+          cp "$RUNNER_TEMP"/build/*_server "$out/"
           LD_LIBRARY_PATH="$site/nvidia/cu13/lib:$site/executorch/lib:$site/executorch/backends/cuda" .github/asr-compare/collect_linux.sh "$out"
           cp "$out/qwen3_asr_server" "$out/silero_vad_server"
           "$out/qwen3_asr_server" --model-kind none 2>&1 | grep -e --model-kind
@@ -159,9 +159,9 @@ jobs:
           cuda="$RUNNER_TEMP/cuda"; prefix="$RUNNER_TEMP/mlx-prefix"
           export PATH="$cuda/bin:$PATH" LD_LIBRARY_PATH="$cuda/lib"
           cmake -G Ninja -S sglang_omni_mlx/native -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release "-DMLX_DIR=$prefix/share/cmake/MLX" "-DCUDAToolkit_ROOT=$cuda" "-DCUDNN_INCLUDE_PATH=$cuda/include" "-DCUDNN_LIBRARY_PATH=$cuda/lib"
-          cmake --build "$RUNNER_TEMP/build" --target qwen3_asr_server moss_transcribe_diarize_server
+          cmake --build "$RUNNER_TEMP/build" --target {cohere_transcribe_server,moss_transcribe_diarize_server,nemotron_asr_server,parakeet_server,qwen3_asr_server,sensevoice_server,whisper_server}
           omni="$RUNNER_TEMP/omni"; out="$omni/bin"; mkdir -p "$out" "$omni/nvidia/cu13"
-          cp "$RUNNER_TEMP"/build/{qwen3_asr_server,moss_transcribe_diarize_server} "$prefix"/lib*/libmlx.so "$out/"
+          cp "$RUNNER_TEMP"/build/{cohere_transcribe_server,moss_transcribe_diarize_server,nemotron_asr_server,parakeet_server,qwen3_asr_server,sensevoice_server,whisper_server} "$prefix"/lib*/libmlx.so "$out/"
           cp -L "$cuda"/lib/libnvrtc-builtins.so.13.0 "$out/"
           LD_LIBRARY_PATH="$cuda/lib" .github/asr-compare/collect_linux.sh "$out"
           cp "$out/qwen3_asr_server" "$out/silero_vad_server"
