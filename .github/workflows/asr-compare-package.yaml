@@ -98,12 +98,12 @@ jobs:
           cd "$RUNNER_TEMP"
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p asr-compare-windows.zip
           "$SYSTEMROOT/System32/tar.exe" -xf asr-compare-windows.zip
-          for server in asr-compare/executorch/{qwen3_asr_server,moss_transcribe_diarize_server} asr-compare/mlx/bin/{qwen3_asr_server,moss_transcribe_diarize_server}; do
-            echo "== $server"; "$server.exe" --model-kind none 2>&1 | tail -2 || true
+          for server in asr-compare/{executorch,mlx/bin}/*_server.exe; do
+            echo "== $server"; "$server" --model-kind none 2>&1 | tail -2 || true
           done
-          asr-compare/asr-compare.exe --models qwen-0.6b 2>&1 | tee run.log
+          asr-compare/asr-compare.exe --models sensevoice,parakeet 2>&1 | tee run.log
           tail -40 asr-compare/servers.log
-          test "$(grep -c 'failed: .*GPU' run.log)" -ge 2
+          test "$(grep -c 'failed: .*GPU' run.log)" -ge 4
           # Without a GPU the servers stop before they load a program, so its libraries are loaded here.
           mapfile -t programs < <(find asr-compare/models -path '*/windows/*.pte')
           python "$GITHUB_WORKSPACE/.github/asr-compare/load_libraries.py" asr-compare/executorch "${programs[@]}"

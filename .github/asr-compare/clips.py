@@ -48,7 +48,7 @@ pool = [row for row in corpus.values() if row["stratum"] in KINDS]
 listed = []
 
 
-def write(name: str, pcm: bytes, reference: str) -> None:
+def write(name: str, pcm: bytes, reference: str, language: str) -> None:
     with wave.open(str(out / f"{name}.wav"), "wb") as recording:
         recording.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         recording.writeframes(pcm)
@@ -57,12 +57,14 @@ def write(name: str, pcm: bytes, reference: str) -> None:
             "file_name": f"{name}.wav",
             "duration": len(pcm) / 32000,
             "reference": reference,
+            "language": language,
         }
     )
 
 
 for name in SHORT:
-    write(name, samples(known[name]["path"]), known[name]["reference"])
+    row = known[name]
+    write(name, samples(row["path"]), row["reference"], row["lang"])
 for name, (seconds, index) in LONG.items():
     pcm, references = b"", []
     while len(pcm) < seconds * 32000:
@@ -71,7 +73,7 @@ for name, (seconds, index) in LONG.items():
         index += 7
         pcm += samples(row["path"]) + bytes(16000)
         references.append(row["reference"])
-    write(name, pcm, " ".join(references))
+    write(name, pcm, " ".join(references), "mixed")
 (out / "clips.jsonl").write_text(
     "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in listed),
     encoding="utf-8",

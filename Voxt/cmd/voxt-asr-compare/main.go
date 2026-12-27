@@ -39,6 +39,7 @@ type clip struct {
 	File      string  `json:"file_name"`
 	Seconds   float64 `json:"duration"`
 	Reference string  `json:"reference"`
+	Language  string  `json:"language"` // en, zh or mixed
 	pcm       []byte
 }
 
@@ -61,10 +62,10 @@ func main() {
 		log.Fatal(err)
 	}
 	home := filepath.Dir(exe)
-	names := flag.String("models", "qwen-0.6b,qwen-1.7b,moss", "the models to measure")
+	names := flag.String("models", "whisper,parakeet,sensevoice,cohere,nemotron", "the models to measure; there are also qwen-0.6b, qwen-1.7b and moss")
 	engines := flag.String("engines", "executorch,mlx", "the engines to measure")
 	speed := flag.Float64("speed", 8, "how many times faster than real time the recordings are played")
-	data := flag.String("data", home, "the folder for the models (about 10 GB) and the results")
+	data := flag.String("data", home, "the folder for the models (about 17 GB) and the results")
 	flag.Parse()
 
 	// Everything this program writes is in one folder, MLX's compiled kernels
@@ -78,14 +79,21 @@ func main() {
 	fmt.Fprintf(report, "%s, %s, build %s, recordings played at %gx\n\n", gpuNames(), runtime.GOOS, revision(), *speed)
 	fmt.Fprintf(report, "| Model | Engine | First start | Stop to text: mean / median / max | Recordings over %d s | Recognized at once: mean | Errors | GPU memory |\n|---|---|---|---|---|---|---|---|\n", longSeconds)
 	var results []measured
-	ids := map[string]string{"qwen-0.6b": models.ASRFast, "qwen-1.7b": models.ASRAccurate, "moss": models.ASRMoss}
+	ids := map[string]string{
+		"qwen-0.6b": models.ASRFast, "qwen-1.7b": models.ASRAccurate, "moss": models.ASRMoss,
+		"whisper": models.ASRWhisperTurbo, "parakeet": models.ASRParakeet, "sensevoice": models.ASRSenseVoice, "cohere": models.ASRCohere, "nemotron": models.ASRNemotron,
+	}
 	for _, name := range strings.Split(*names, ",") {
 		id, ok := ids[strings.TrimSpace(name)]
 		if !ok {
 			log.Fatalf("no model %q", name)
 		}
 		for _, engine := range strings.Split(*engines, ",") {
-			row, rows, err := measure(home, *data, id, strings.TrimSpace(engine), clips, *speed)
+			spoken := clips
+			if id == models.ASRParakeet { // it has no Chinese
+				spoken = slices.DeleteFunc(slices.Clone(clips), func(c clip) bool { return c.Language != "en" })
+			}
+			row, rows, err := measure(home, *data, id, strings.TrimSpace(engine), spoken, *speed)
 			if err != nil {
 				log.Printf("%s on %s failed: %v", name, engine, err)
 				row = fmt.Sprintf("| %s | %s | failed: %s |", name, engine, strings.ReplaceAll(err.Error(), "|", "/"))
@@ -130,6 +138,11 @@ func measure(home, data, id, engine string, clips []clip, speed float64) (string
 	dir, err := download(ctx, data, m)
 	if err != nil {
 		return "", nil, err
+	}
+	if id == models.ASRWhisperTurbo && engine == "mlx" {
+		if dir, err = withTokenizer(ctx, data, dir); err != nil {
+			return "", nil, err
+		}
 	}
 	silero, _ := models.Lookup(models.VADSilero)
 	vadDir, err := download(ctx, data, silero)
@@ -182,7 +195,7 @@ func measure(home, data, id, engine string, clips []clip, speed float64) (string
 		warmup = append(warmup, clips[i])
 	}
 	for _, c := range warmup {
-		if _, _, err := dictate(ctx, a, c.pcm, speed); err != nil {
+		if _, _, err := dictate(ctx, a, c, id, speed); err != nil {
 			return "", nil, err
 		}
 	}
@@ -191,7 +204,7 @@ func measure(home, data, id, engine string, clips []clip, speed float64) (string
 		out = append(out, measured{Model: title, Engine: engine, Test: test, Clip: c.File, Seconds: c.Seconds, MS: ms, Text: text, score: eval.Compare(c.Reference, text)})
 	}
 	for i, c := range clips {
-		text, took, err := dictate(ctx, a, c.pcm, speed)
+		text, took, err := dictate(ctx, a, c, id, speed)
 		if err != nil {
 			return "", out, fmt.Errorf("%s: %w", c.File, err)
 		}
@@ -203,7 +216,7 @@ func measure(home, data, id, engine string, clips []clip, speed float64) (string
 			continue
 		}
 		start := time.Now()
-		res, err := a.Transcribe(ctx, asr.FileRequest{Audio: c.pcm, Format: "pcm", SampleRate: sampleRate})
+		res, err := a.Transcribe(ctx, asr.FileRequest{Audio: c.pcm, Format: "pcm", SampleRate: sampleRate, Lang: hint(id, c)})
 		if err != nil {
 			return "", out, fmt.Errorf("%s: %w", c.File, err)
 		}
@@ -228,19 +241,63 @@ func measure(home, data, id, engine string, clips []clip, speed float64) (string
 			score = score.Add(r.score)
 		}
 	}
-	var longs []string
-	for _, ms := range long {
-		longs = append(longs, fmt.Sprintf("%.0f", ms))
+	longs := "–"
+	if len(long) > 0 {
+		longs = strings.Trim(strings.ReplaceAll(fmt.Sprintf("%.0f", long), " ", " / "), "[]") + " ms"
 	}
 	slices.Sort(short)
-	return fmt.Sprintf("| %s | %s | %.1f s | %.1f / %.1f / %.0f ms | %s ms | %.1f ms | %.2f%% | %s |", title, engine, loaded.Seconds(),
-		mean(short), median(short), short[len(short)-1], strings.Join(longs, " / "), mean(once), 100*score.Rate(), memory), out, nil
+	return fmt.Sprintf("| %s | %s | %.1f s | %.1f / %.1f / %.0f ms | %s | %.1f ms | %.2f%% | %s |", title, engine, loaded.Seconds(),
+		mean(short), median(short), short[len(short)-1], longs, mean(once), 100*score.Rate(), memory), out, nil
 }
 
-// dictate plays pcm to a as a recording and returns the final text and the
-// milliseconds it took after the recording stopped.
-func dictate(ctx context.Context, a *omni.ASR, pcm []byte, speed float64) (string, float64, error) {
-	session, err := a.Open(ctx, asr.StreamRequest{SampleRate: sampleRate})
+// hint is the language to name to model id: Cohere Transcribe does not detect
+// it, the others do.
+func hint(id string, c clip) string {
+	switch {
+	case id != models.ASRCohere:
+		return ""
+	case c.Language == "mixed":
+		return "zh"
+	default:
+		return c.Language
+	}
+}
+
+// withTokenizer is a folder with the files of dir, Whisper's MLX weights, and of
+// the tokenizer that they lack.
+func withTokenizer(ctx context.Context, data, dir string) (string, error) {
+	m, _ := models.Lookup(models.AuxWhisperLarge)
+	tokenizer, err := download(ctx, data, m)
+	if err != nil {
+		return "", err
+	}
+	out := filepath.Join(data, "whisper-mlx")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return "", err
+	}
+	for _, from := range []string{dir, tokenizer} {
+		files, err := os.ReadDir(from)
+		if err != nil {
+			return "", err
+		}
+		for _, f := range files {
+			file, err := filepath.EvalSymlinks(filepath.Join(from, f.Name()))
+			if err != nil {
+				return "", err
+			}
+			if err := os.Link(file, filepath.Join(out, f.Name())); err != nil && !os.IsExist(err) {
+				return "", err
+			}
+		}
+	}
+	return out, nil
+}
+
+// dictate plays c to a, model id, as a recording and returns the final text and
+// the milliseconds it took after the recording stopped.
+func dictate(ctx context.Context, a *omni.ASR, c clip, id string, speed float64) (string, float64, error) {
+	pcm := c.pcm
+	session, err := a.Open(ctx, asr.StreamRequest{SampleRate: sampleRate, Lang: hint(id, c)})
 	if err != nil {
 		return "", 0, err
 	}
