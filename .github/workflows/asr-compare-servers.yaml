@@ -4,7 +4,7 @@ name: ASR comparison servers
 
 on:
   push:
-    branches: [executorch-asr-binaries]
+    branches: [executorch-asr-binaries, asr-speech-servers]
     paths: ["sglang_omni_mlx/native/**", ".github/asr-compare/*linux.sh", ".github/workflows/asr-compare-servers.yaml"]
 
 permissions:
