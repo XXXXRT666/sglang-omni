@@ -62,6 +62,20 @@ def test_switch_without_a_note_is_held_once():
     assert "Form (active)" in prompts[2]
 
 
+def test_only_the_held_step_asks_for_a_note_under_notes():
+    runner, prompts = run_replies(["tab 2", "note the owner is Hugo", "tab 2", "done"])
+    assert ["Notes:\nThis is your last look" in text for text in prompts] == [
+        False,
+        True,
+        False,
+        False,
+    ]
+    assert "HELD ONCE: this action did not run." in prompts[1]
+    assert runner.notes == [("tab 1: Rules", "the owner is Hugo")]
+    assert "[tab 1: Rules] the owner is Hugo" in prompts[3]
+    assert "HELD ONCE" not in prompts[3]
+
+
 @pytest.mark.parametrize(
     "first_reply, feedback",
     [
@@ -270,7 +284,10 @@ def test_desktop_tab_click_waits_once_for_a_note() -> None:
         desktop, prompts = run_desktop(["click #1\n", "click #1\n", "done\n"])
         assert desktop.log == ["click"]
         assert "HELD ONCE" in prompts[1] and "Active window: Rules" in prompts[1]
+        assert "Notes:\nThis is your last look" in prompts[1]
         assert "Active window: Form" in prompts[2]
+        assert "Notes:\nnone" in prompts[2]
+        assert "HELD ONCE" not in prompts[2]
 
         desktop, prompts = run_desktop(["note 17 + 25 = 42\nclick #1\n", "done\n"])
         assert desktop.log == ["click"]

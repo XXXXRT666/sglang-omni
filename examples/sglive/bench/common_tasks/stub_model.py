@@ -38,15 +38,15 @@ class ModelServer(ThreadingHTTPServer):
 
     def next_lines(self, words: str, history: list[str]) -> str:
         """What is left of the reply that the history has reached. It raises if the history is not one of these words."""
-        # The gateway adds its notes after three spaces, and does not name an action it skipped.
+        # The gateway adds feedback after three spaces. A held switch names the action to retry.
         done = []
         held = None
         for entry in history:
             line, _, feedback = entry.partition("   ")
-            if line in ("none", "wait") or line.startswith("SKIPPED"):
+            if feedback.startswith("HELD ONCE:"):
+                held = line.removeprefix("SKIPPED: ")
+            elif line in ("none", "wait") or line.startswith("SKIPPED"):
                 continue
-            elif feedback.startswith("HELD ONCE:"):
-                held = line
             else:
                 done.append(line)
                 held = None
