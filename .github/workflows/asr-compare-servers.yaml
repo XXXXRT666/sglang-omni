@@ -1,6 +1,6 @@
 name: ASR comparison servers
 
-# Builds the MLX and the ExecuTorch speech servers of this branch for Windows and Linux, to compare them on testers' GPUs (sgl-project/sglang-omni#6124). Only runs in a fork; asr-compare-package.yaml packs the results.
+# Builds all MLX and ExecuTorch speech servers of this branch for Windows and Linux, to compare them on testers' GPUs (sgl-project/sglang-omni#6124). Only runs in a fork; asr-compare-package.yaml packs the results.
 
 on:
   push:
