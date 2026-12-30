@@ -1,7 +1,7 @@
 name: SGLive macOS desktop probe
 on:
   push:
-    branches: [ci/sglive-macos-probe-1230]
+    branches: ["ci/sglive-macos-probe-1230"]
   workflow_dispatch:
 
 permissions:
@@ -49,6 +49,7 @@ jobs:
               path = Path(os.environ["RUNNER_TEMP"]) / "sglive-probe.txt"
               path.write_text("before")
               print("permissions", read_permissions(), "displays", active_displays())
+              print("front app", front_app().bundleIdentifier())
               subprocess.run(["open", "-a", "TextEdit", str(path)], check=True)
               for _ in range(100):
                   app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
@@ -58,6 +59,7 @@ jobs:
                           break
                   await asyncio.sleep(.1)
               else:
+                  print("front app", app.bundleIdentifier() if app else None)
                   raise RuntimeError("TextEdit document did not gain AX focus")
               print("AX read", ax.attribute(field, "AXRole"))
               error = AX.AXUIElementSetAttributeValue(field, "AXValue", "edited")
@@ -85,6 +87,7 @@ jobs:
                   keypress("Meta+s")
                   for _ in range(60):
                       if path.read_text().strip() == "SGLive desktop ok":
+                          await page.stop_capture()
                           print("PASS: SGLive input, TextEdit save, file readback")
                           return
                       await asyncio.sleep(.1)
