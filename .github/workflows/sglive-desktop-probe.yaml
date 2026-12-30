@@ -1,0 +1,96 @@
+name: SGLive macOS desktop probe
+on:
+  push:
+    branches: [ci/sglive-macos-probe-1230]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: github.repository == 'XXXXRT666/sglang-omni'
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the Mac gateway
+        run: |
+          sw_vers
+          python -m pip install -q --only-binary=:all: --require-hashes -r Voxt/scripts/sglive/requirements.txt
+      - name: Check gateway permissions
+        working-directory: examples/sglive
+        run: python -m gateway --permissions
+      - name: Check TextEdit on the disposable desktop
+        working-directory: examples/sglive
+        run: |
+          python -u - <<'PY'
+          import asyncio
+          import io
+          import os
+          import subprocess
+          from pathlib import Path
+
+          import AppKit
+          import ApplicationServices as AX
+          import Quartz as Q
+          from PIL import Image
+          from gateway.desktop import accessibility as ax
+          from gateway.desktop.macos import DesktopPage, front_app, active_displays
+          from gateway.desktop.macos_input import InputMonitor, keypress, type_characters
+          from gateway.desktop.permissions import read_permissions
+
+          async def main():
+              path = Path(os.environ["RUNNER_TEMP"]) / "sglive-probe.txt"
+              path.write_text("before")
+              print("permissions", read_permissions(), "displays", active_displays())
+              subprocess.run(["open", "-a", "TextEdit", str(path)], check=True)
+              for _ in range(100):
+                  app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+                  if app and app.bundleIdentifier() == "com.apple.TextEdit":
+                      field = ax.focus(app.processIdentifier())
+                      if field and ax.attribute(field, "AXValue") == "before":
+                          break
+                  await asyncio.sleep(.1)
+              else:
+                  raise RuntimeError("TextEdit document did not gain AX focus")
+              print("AX read", ax.attribute(field, "AXRole"))
+              error = AX.AXUIElementSetAttributeValue(field, "AXValue", "edited")
+              print("AX write", error, ax.attribute(field, "AXValue") == "edited")
+              monitor = InputMonitor(lambda *_: None)
+              try:
+                  print("event tap", Q.CGEventTapIsEnabled(monitor.tap))
+                  page = DesktopPage(monitor, None)
+                  target = page.foreground()
+                  assert target.pid == app.processIdentifier()
+                  page.check(target)
+                  image = Image.open(io.BytesIO(await page.screenshot(target=target)))
+                  print("screen", image.size, "nonuniform", image.convert("L").getextrema())
+                  assert image.convert("L").getextrema()[0] != image.convert("L").getextrema()[1]
+                  def check():
+                      assert front_app().processIdentifier() == target.pid
+                      page.check(target)
+                  check()
+                  keypress("Meta+a")
+                  await asyncio.sleep(.2)
+                  await type_characters("SGLive desktop ok", check)
+                  await asyncio.sleep(.3)
+                  assert ax.attribute(field, "AXValue") == "SGLive desktop ok"
+                  check()
+                  keypress("Meta+s")
+                  for _ in range(60):
+                      if path.read_text().strip() == "SGLive desktop ok":
+                          print("PASS: SGLive input, TextEdit save, file readback")
+                          return
+                      await asyncio.sleep(.1)
+                  raise RuntimeError("TextEdit did not save the expected content")
+              finally:
+                  monitor.stop()
+
+          asyncio.run(main())
+          PY
