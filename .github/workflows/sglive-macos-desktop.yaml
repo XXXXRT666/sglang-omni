@@ -1,0 +1,49 @@
+name: SGLive macOS desktop
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/sglive-hosted-textedit]
+    paths:
+      - .github/workflows/sglive-macos-desktop.yaml
+      - examples/sglive/bench/hosted_textedit.py
+
+permissions:
+  contents: read
+
+jobs:
+  textedit:
+    name: TextEdit / ${{ matrix.case }}
+    runs-on: macos-26
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [replace, undo]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: XXXXRT666/full-duplex-cua-bench
+          ref: f41e1a570e51da7763aa47afcdb8266b3a095b89
+          path: duplexcua-bench
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Voxt/scripts/sglive/requirements.txt
+      - name: Install native gateway dependencies
+        run: >-
+          python -m pip install -q --only-binary=:all: --require-hashes -r Voxt/scripts/sglive/requirements.txt
+      - name: Exercise SGLive and verify the saved document
+        working-directory: examples/sglive
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          PYTHONPATH: ${{ github.workspace }}/duplexcua-bench
+          CASE: ${{ matrix.case }}
+        run: |
+          python -m gateway --permissions
+          python "${PYTHONPATH}/env-images/macos/hosted_textedit.py" --case "${CASE}" -- python -m bench.hosted_textedit
