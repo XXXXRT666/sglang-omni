@@ -3,10 +3,16 @@ name: SGLive macOS desktop
 on:
   workflow_dispatch:
   push:
-    branches: [ci/sglive-hosted-textedit]
+    branches: [main, "ci/sglive-*"]
     paths:
       - .github/workflows/sglive-macos-desktop.yaml
       - examples/sglive/bench/hosted_textedit.py
+      - examples/sglive/gateway/desktop/**
+      - Voxt/scripts/sglive/requirements.txt
+
+concurrency:
+  group: sglive-macos-desktop-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -21,16 +27,16 @@ jobs:
       matrix:
         case: [replace, undo]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: XXXXRT666/full-duplex-cua-bench
           ref: f41e1a570e51da7763aa47afcdb8266b3a095b89
           path: duplexcua-bench
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
           cache: pip
