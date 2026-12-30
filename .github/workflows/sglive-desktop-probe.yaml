@@ -36,7 +36,6 @@ jobs:
           import subprocess
           from pathlib import Path
 
-          import AppKit
           import ApplicationServices as AX
           import Quartz as Q
           from PIL import Image
@@ -52,7 +51,7 @@ jobs:
               print("front app", front_app().bundleIdentifier())
               subprocess.run(["open", "-a", "TextEdit", str(path)], check=True)
               for _ in range(100):
-                  app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+                  app = front_app()
                   if app and app.bundleIdentifier() == "com.apple.TextEdit":
                       field = ax.focus(app.processIdentifier())
                       if field and ax.attribute(field, "AXValue") == "before":
